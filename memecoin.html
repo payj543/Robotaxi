@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Duo Runner</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+      font-family: Arial, sans-serif;
+    }
+
+    canvas {
+      display: block;
+      background: #000; /* fallback jika bg gagal load */
+      touch-action: manipulation; /* biar nyaman di HP */
+    }
+
+    #score {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      font-size: 24px;
+      font-weight: bold;
+      display: none;
+      color: yellow;
+    }
+
+    #message {
+      position: absolute;
+      top: 40%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 32px;
+      font-weight: bold;
+      text-align: center;
+      background: rgba(255,255,255,0.8);
+      padding: 20px;
+      border-radius: 10px;
+    }
+
+    #retryBtn {
+      position: absolute;
+      top: 55%;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 20px;
+      padding: 10px 20px;
+      display: none;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="score">Score: 0</div>
+  <div id="message">Press Space or Tap to Start</div>
+  <button id="retryBtn">Retry</button>
+  <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    // Load background panjang (misalnya 1600x400)
+    const bgImg = new Image();
+    bgImg.src = "background.png";
+    let bgX = 0;
+
+    // Load karakter
+    const playerImg1 = new Image();
+    const playerImg2 = new Image();
+    const playerImg3 = new Image();
+    playerImg1.src = "duos1.png";
+    playerImg2.src = "duos2.png";
+    playerImg3.src= "duos3.png";
+
+    // Load obstacle
+    const bear1 = new Image();
+    const bear2 = new Image();
+    bear1.src = "bear1.png";
+    bear2.src = "bear2.png";
+
+    // ====== AUDIO ======
+    const bgm = new Audio("bgm.mp3");
+    bgm.loop = true;
+    bgm.volume = 0.5;
+
+    const jumpSound = new Audio("jump.wav");
+    const gameoverSound = new Audio("gameover.wav");
+
+    let player = {
+      x: 60,
+      y: 300,
+      width: 100,
+      height: 100,
+      dy: 0,
+      jumpForce: -15,
+      gravity: 0.5,
+      grounded: true,
+      frame: 0
+    };
+
+    let obstacles = [];
+    let score = 0;
+    let gameSpeed = 5;
+    let spawnTimer = 120;
+
+    let groundY = canvas.height - 20;
+
+    // Status game
+    let gameStarted = false;
+    let gameOver = false;
+
+    // Event: PC (Space) + Mobile (Tap)
+    document.addEventListener("keydown", e => {
+      if (e.code === "Space") {
+        if (!gameStarted) startGame();
+        else if (!gameOver) jump();
+      }
+    });
+
+    document.addEventListener("touchstart", () => {
+      if (!gameStarted) startGame();
+      else if (!gameOver) jump();
+    });
+
+    document.getElementById("retryBtn").addEventListener("click", () => {
+      document.location.reload();
+    });
+
+    function startGame() {
+      gameStarted = true;
+      document.getElementById("message").style.display = "none";
+      document.getElementById("score").style.display = "block";
+      bgm.currentTime = 0;
+      bgm.play().catch(err => console.warn("BGM gagal dimainkan:", err));
+      update();
+    }
+
+    function jump() {
+      if (player.grounded) {
+        player.dy = player.jumpForce;
+        player.grounded = false;
+        jumpSound.currentTime = 0;
+        jumpSound.play();
+      }
+    }
+
+    function spawnObstacle() {
+      let size = 60 + Math.random() * 60;
+      let extraSpeed = Math.random() * 2;
+      obstacles.push({
+        x: canvas.width,
+        y: canvas.height - size - 20,
+        width: size,
+        height: size,
+        frame: 0,
+        speed: gameSpeed + extraSpeed
+      });
+    }
+
+    function update() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // ===== SCROLLING BACKGROUND =====
+      bgX -= 2; // kecepatan scroll bg
+      if (bgX <= -canvas.width) bgX = 0;
+      ctx.drawImage(bgImg, bgX, 0, canvas.width, canvas.height);
+      ctx.drawImage(bgImg, bgX + canvas.width, 0, canvas.width, canvas.height);
+
+      // ===== GROUND (jalur lari) =====
+      ctx.fillStyle = "#777";
+      ctx.fillRect(0, groundY, canvas.width, 20);
+
+      // Score
+      score++;
+      document.getElementById("score").innerText = "Score: " + score;
+
+      // Spawn obstacle
+      spawnTimer--;
+      if (spawnTimer <= 0) {
+        spawnObstacle();
+        spawnTimer = 120 - gameSpeed * 5;
+        if (spawnTimer < 60) spawnTimer = 60;
+      }
+
+      // Update obstacle
+      for (let i = 0; i < obstacles.length; i++) {
+        let obs = obstacles[i];
+        obs.x -= gameSpeed;
+
+        obs.frame++;
+        let img = obs.frame % 20 < 10 ? bear1 : bear2;
+        ctx.drawImage(img, obs.x, obs.y, obs.width, obs.height);
+
+        // Cek tabrakan
+        if (
+          player.x < obs.x + obs.width &&
+          player.x + player.width > obs.x &&
+          player.y < obs.y + obs.height &&
+          player.y + player.height > obs.y
+        ) {
+          gameOver = true;
+          bgm.pause();
+          gameoverSound.currentTime = 0;
+          gameoverSound.play();
+          document.getElementById("message").innerText = "Game Over!";
+          document.getElementById("message").style.display = "block";
+          document.getElementById("retryBtn").style.display = "block";
+          return;
+        }
+      }
+
+      // Update player
+      player.y += player.dy;
+      if (!player.grounded) {
+        player.dy += player.gravity;
+      }
+
+      if (player.y + player.height >= canvas.height - 20) {
+        player.y = canvas.height - player.height - 20;
+        player.dy = 0;
+        player.grounded = true;
+      }
+
+      player.frame++;
+      let img = player.frame % 20 < 10 ? playerImg1 : playerImg2;
+      ctx.drawImage(img, player.x, player.y, player.width, player.height);
+
+      if (!gameOver) requestAnimationFrame(update);
+    }
+
+    // Render awal tanah saja sebelum start
+    ctx.fillStyle = "#777";
+    ctx.fillRect(0, groundY, canvas.width, 20);
+  </script>
+</body>
+</html>
